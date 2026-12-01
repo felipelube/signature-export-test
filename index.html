@@ -1,0 +1,418 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Signature export test</title>
+<style>
+:root {
+  --bg: #f5f6f8; --card: #ffffff; --text: #16181c; --muted: #5b636e; --border: #d8dce2;
+  --ok: #146c3a; --ok-bg: #e5f3ea; --bad: #a12a1d; --bad-bg: #fbe8e5; --accent: #2353c2; --accent-text: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111317; --card: #1a1d23; --text: #eceef1; --muted: #9aa3ae; --border: #2c3139;
+    --ok: #63cf8e; --ok-bg: #11301e; --bad: #ff8b7c; --bad-bg: #3a1714; --accent: #7ba2ff; --accent-text: #0d1220;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 -apple-system, system-ui, "Segoe UI", sans-serif; }
+main { max-width: 760px; margin: 0 auto; padding: 16px; }
+h1 { font-size: 22px; margin: 4px 0 6px; }
+p { margin: 6px 0; }
+.muted { color: var(--muted); font-size: 14px; }
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin: 12px 0; }
+ol { margin: 6px 0 0; padding-left: 22px; }
+li { margin: 4px 0; }
+.verdict { border-radius: 12px; padding: 14px; margin: 12px 0; font-weight: 600; }
+.verdict.ok { background: var(--ok-bg); color: var(--ok); }
+.verdict.bad { background: var(--bad-bg); color: var(--bad); }
+.verdict .sub { font-weight: 400; font-size: 14px; margin-top: 4px; color: var(--text); }
+.pad-label { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+#pad { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: #fff; }
+#pad canvas { display: block; width: 100%; height: 160px; touch-action: none; cursor: crosshair; }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+button { font: inherit; font-size: 15px; border-radius: 8px; padding: 9px 14px; border: 1px solid var(--border); background: var(--card); color: var(--text); }
+button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+button:disabled { opacity: 0.55; }
+#progress { min-height: 1.4em; margin-top: 8px; font-size: 14px; color: var(--muted); }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; font-size: 14px; }
+dt { color: var(--muted); }
+dd { margin: 0; overflow-wrap: anywhere; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 4px 6px; border-bottom: 1px solid var(--border); }
+th:first-child, td:first-child { text-align: left; }
+.events { font: 12px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+textarea { width: 100%; min-height: 160px; font: 12px/1.4 ui-monospace, Menlo, monospace; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
+details summary { cursor: pointer; color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Signature export test</h1>
+  <p class="muted">Checks whether this browser saves a drawn signature as a JPEG image when asked to. Everything runs on this device; nothing is sent anywhere unless you tap Share.</p>
+
+  <div class="card">
+    <strong>How to help</strong>
+    <ol>
+      <li>Tap <b>Run automatic test</b> and keep this tab open for about a minute.</li>
+      <li>Then sign in the box 10 to 20 times, like you would on a form. Switching to another app or locking the screen in between is welcome.</li>
+      <li>Tap <b>Share results</b> and send the text back.</li>
+      <li>If you can, open this page again later and repeat. Totals add up on this device.</li>
+    </ol>
+  </div>
+
+  <div id="verdict" class="verdict ok">Nothing tested yet.</div>
+
+  <div class="card">
+    <div class="pad-label"><strong>Sign here</strong><button id="clear" type="button">Clear</button></div>
+    <div id="pad"></div>
+    <div class="buttons">
+      <button id="auto" class="primary" type="button">Run automatic test</button>
+      <button id="share" type="button">Share results</button>
+    </div>
+    <div id="progress"></div>
+  </div>
+
+  <div class="card">
+    <strong>Results</strong>
+    <table>
+      <thead><tr><th></th><th>This visit</th><th>All visits</th></tr></thead>
+      <tbody id="counts"></tbody>
+    </table>
+    <p class="muted" id="since"></p>
+  </div>
+
+  <div class="card">
+    <strong>Unexpected exports</strong>
+    <pre class="events" id="events">None so far.</pre>
+  </div>
+
+  <div class="card">
+    <strong>This device</strong>
+    <dl id="device"></dl>
+  </div>
+
+  <div class="card">
+    <details>
+      <summary>Results text (if Share doesn't work, copy this)</summary>
+      <textarea id="resultsText" readonly></textarea>
+    </details>
+    <div class="buttons"><button id="reset" type="button">Reset saved totals</button></div>
+    <p class="muted">Test version <span id="version"></span>. Uses signature_pad 5.1.3 (MIT license) with the same canvas setup as the form being investigated.</p>
+  </div>
+</main>
+<script>
+/*!
+ * Signature Pad v5.1.3 | https://github.com/szimek/signature_pad
+ * (c) 2025 Szymon Nowak | Released under the MIT license
+ */
+(function(g,f){if(typeof exports=="object"&&typeof module<"u"){module.exports=f()}else if("function"==typeof define && define.amd){define("SignaturePad",f)}else {g["SignaturePad"]=f()}}(typeof globalThis < "u" ? globalThis : typeof self < "u" ? self : this,function(){var exports={};var __exports=exports;var module={exports};
+var y=Object.defineProperty;var D=Object.getOwnPropertyDescriptor;var U=Object.getOwnPropertyNames;var W=Object.prototype.hasOwnProperty;var f=(d,n)=>()=>(d&&(n=d(d=0)),n);var L=(d,n)=>{for(var t in n)y(d,t,{get:n[t],enumerable:!0})},G=(d,n,t,e)=>{if(n&&typeof n=="object"||typeof n=="function")for(let i of U(n))!W.call(d,i)&&i!==t&&y(d,i,{get:()=>n[i],enumerable:!(e=D(n,i))||e.enumerable});return d};var B=d=>G(y({},"__esModule",{value:!0}),d);var b,P=f(()=>{"use strict";b=class{x;y;pressure;time;constructor(n,t,e,i){if(isNaN(n)||isNaN(t))throw new Error(`Point is invalid: (${n}, ${t})`);this.x=+n,this.y=+t,this.pressure=e||0,this.time=i||Date.now()}distanceTo(n){return Math.sqrt(Math.pow(this.x-n.x,2)+Math.pow(this.y-n.y,2))}equals(n){return this.x===n.x&&this.y===n.y&&this.pressure===n.pressure&&this.time===n.time}velocityFrom(n){return this.time!==n.time?this.distanceTo(n)/(this.time-n.time):0}}});var x,S=f(()=>{"use strict";P();x=class d{constructor(n,t,e,i,o,r){this.startPoint=n;this.control2=t;this.control1=e;this.endPoint=i;this.startWidth=o;this.endWidth=r}static fromPoints(n,t){let e=this.calculateControlPoints(n[0],n[1],n[2]).c2,i=this.calculateControlPoints(n[1],n[2],n[3]).c1;return new d(n[1],e,i,n[2],t.start,t.end)}static calculateControlPoints(n,t,e){let i=n.x-t.x,o=n.y-t.y,r=t.x-e.x,c=t.y-e.y,a={x:(n.x+t.x)/2,y:(n.y+t.y)/2},h={x:(t.x+e.x)/2,y:(t.y+e.y)/2},l=Math.sqrt(i*i+o*o),s=Math.sqrt(r*r+c*c),v=a.x-h.x,p=a.y-h.y,m=l+s==0?0:s/(l+s),_={x:h.x+v*m,y:h.y+p*m},u=t.x-_.x,g=t.y-_.y;return{c1:new b(a.x+u,a.y+g),c2:new b(h.x+u,h.y+g)}}length(){let t=0,e,i;for(let o=0;o<=10;o+=1){let r=o/10,c=this.point(r,this.startPoint.x,this.control1.x,this.control2.x,this.endPoint.x),a=this.point(r,this.startPoint.y,this.control1.y,this.control2.y,this.endPoint.y);if(o>0){let h=c-e,l=a-i;t+=Math.sqrt(h*h+l*l)}e=c,i=a}return t}point(n,t,e,i,o){return t*(1-n)*(1-n)*(1-n)+3*e*(1-n)*(1-n)*n+3*i*(1-n)*n*n+o*n*n*n}}});var E,C=f(()=>{"use strict";E=class{_et;constructor(){try{this._et=new EventTarget}catch{this._et=document}}addEventListener(n,t,e){this._et.addEventListener(n,t,e)}dispatchEvent(n){return this._et.dispatchEvent(n)}removeEventListener(n,t,e){this._et.removeEventListener(n,t,e)}}});function O(d,n=250){let t=0,e=null,i,o,r,c=()=>{t=Date.now(),e=null,i=d.apply(o,r),e||(o=null,r=[])};return function(...h){let l=Date.now(),s=n-(l-t);return o=this,r=h,s<=0||s>n?(e&&(clearTimeout(e),e=null),t=l,i=d.apply(o,r),e||(o=null,r=[])):e||(e=window.setTimeout(c,s)),i}}var k=f(()=>{"use strict"});var T={};L(T,{default:()=>w});var w,M=f(()=>{"use strict";S();P();C();k();P();w=class d extends E{constructor(t,e={}){super();this.canvas=t;this.velocityFilterWeight=e.velocityFilterWeight||.7,this.minWidth=e.minWidth||.5,this.maxWidth=e.maxWidth||2.5,this.throttle=e.throttle??16,this.minDistance=e.minDistance??5,this.dotSize=e.dotSize||0,this.penColor=e.penColor||"black",this.backgroundColor=e.backgroundColor||"rgba(0,0,0,0)",this.compositeOperation=e.compositeOperation||"source-over",this.canvasContextOptions=e.canvasContextOptions??{},this._strokeMoveUpdate=this.throttle?O(d.prototype._strokeUpdate,this.throttle):d.prototype._strokeUpdate,this._handleMouseDown=this._handleMouseDown.bind(this),this._handleMouseMove=this._handleMouseMove.bind(this),this._handleMouseUp=this._handleMouseUp.bind(this),this._handleTouchStart=this._handleTouchStart.bind(this),this._handleTouchMove=this._handleTouchMove.bind(this),this._handleTouchEnd=this._handleTouchEnd.bind(this),this._handlePointerDown=this._handlePointerDown.bind(this),this._handlePointerMove=this._handlePointerMove.bind(this),this._handlePointerUp=this._handlePointerUp.bind(this),this._handlePointerCancel=this._handlePointerCancel.bind(this),this._handleTouchCancel=this._handleTouchCancel.bind(this),this._ctx=t.getContext("2d",this.canvasContextOptions),this.clear(),this.on()}dotSize;minWidth;maxWidth;penColor;minDistance;velocityFilterWeight;compositeOperation;backgroundColor;throttle;canvasContextOptions;_ctx;_drawingStroke=!1;_isEmpty=!0;_dataUrl;_dataUrlOptions;_lastPoints=[];_data=[];_lastVelocity=0;_lastWidth=0;_strokeMoveUpdate;_strokePointerId;clear(){let{_ctx:t,canvas:e}=this;t.fillStyle=this.backgroundColor,t.clearRect(0,0,e.width,e.height),t.fillRect(0,0,e.width,e.height),this._data=[],this._reset(this._getPointGroupOptions()),this._isEmpty=!0,this._dataUrl=void 0,this._dataUrlOptions=void 0,this._strokePointerId=void 0}redraw(){let t=this._data,e=this._dataUrl,i=this._dataUrlOptions;this.clear(),e&&this.fromDataURL(e,i),this.fromData(t,{clear:!1})}fromDataURL(t,e={}){return new Promise((i,o)=>{let r=new Image,c=e.ratio||window.devicePixelRatio||1,a=e.width||this.canvas.width/c,h=e.height||this.canvas.height/c,l=e.xOffset||0,s=e.yOffset||0;this._reset(this._getPointGroupOptions()),r.onload=()=>{this._ctx.drawImage(r,l,s,a,h),i()},r.onerror=v=>{o(v)},r.crossOrigin="anonymous",r.src=t,this._isEmpty=!1,this._dataUrl=t,this._dataUrlOptions={...e}})}toDataURL(t="image/png",e){switch(t){case"image/svg+xml":return typeof e!="object"&&(e=void 0),`data:image/svg+xml;base64,${btoa(this.toSVG(e))}`;default:return typeof e!="number"&&(e=void 0),this.canvas.toDataURL(t,e)}}on(){this.canvas.style.touchAction="none",this.canvas.style.msTouchAction="none",this.canvas.style.userSelect="none",this.canvas.style.webkitUserSelect="none";let t=/Macintosh/.test(navigator.userAgent)&&"ontouchstart"in document;window.PointerEvent&&!t?this._handlePointerEvents():(this._handleMouseEvents(),"ontouchstart"in window&&this._handleTouchEvents())}off(){this.canvas.style.touchAction="auto",this.canvas.style.msTouchAction="auto",this.canvas.style.userSelect="auto",this.canvas.style.webkitUserSelect="auto",this.canvas.removeEventListener("pointerdown",this._handlePointerDown),this.canvas.removeEventListener("mousedown",this._handleMouseDown),this.canvas.removeEventListener("touchstart",this._handleTouchStart),this._removeMoveUpEventListeners()}_getListenerFunctions(){let t=window.document===this.canvas.ownerDocument?window:this.canvas.ownerDocument.defaultView??this.canvas.ownerDocument;return{addEventListener:t.addEventListener.bind(t),removeEventListener:t.removeEventListener.bind(t)}}_removeMoveUpEventListeners(){let{removeEventListener:t}=this._getListenerFunctions();t("pointermove",this._handlePointerMove),t("pointerup",this._handlePointerUp),t("pointercancel",this._handlePointerCancel),t("mousemove",this._handleMouseMove),t("mouseup",this._handleMouseUp),t("touchmove",this._handleTouchMove),t("touchend",this._handleTouchEnd),t("touchcancel",this._handleTouchCancel)}isEmpty(){return this._isEmpty}fromData(t,{clear:e=!0}={}){e&&this.clear(),this._fromData(t,this._drawCurve.bind(this),this._drawDot.bind(this)),this._data=this._data.concat(t)}toData(){return this._data}_isLeftButtonPressed(t,e){return e?t.buttons===1:(t.buttons&1)===1}_pointerEventToSignatureEvent(t){return{event:t,type:t.type,x:t.clientX,y:t.clientY,pressure:"pressure"in t?t.pressure:0}}_touchEventToSignatureEvent(t){let e=t.changedTouches[0];return{event:t,type:t.type,x:e.clientX,y:e.clientY,pressure:e.force}}_handleMouseDown(t){!this._isLeftButtonPressed(t,!0)||this._drawingStroke||this._strokeBegin(this._pointerEventToSignatureEvent(t))}_handleMouseMove(t){if(!this._isLeftButtonPressed(t,!0)||!this._drawingStroke){this._strokeEnd(this._pointerEventToSignatureEvent(t),!1);return}this._strokeMoveUpdate(this._pointerEventToSignatureEvent(t))}_handleMouseUp(t){this._isLeftButtonPressed(t)||this._strokeEnd(this._pointerEventToSignatureEvent(t))}_handleTouchStart(t){t.targetTouches.length!==1||this._drawingStroke||(t.cancelable&&t.preventDefault(),this._strokeBegin(this._touchEventToSignatureEvent(t)))}_handleTouchMove(t){if(t.targetTouches.length===1){if(t.cancelable&&t.preventDefault(),!this._drawingStroke){this._strokeEnd(this._touchEventToSignatureEvent(t),!1);return}this._strokeMoveUpdate(this._touchEventToSignatureEvent(t))}}_handleTouchEnd(t){t.targetTouches.length===0&&(t.cancelable&&t.preventDefault(),this._strokeEnd(this._touchEventToSignatureEvent(t)))}_handlePointerCancel(t){this._allowPointerId(t)&&(t.preventDefault(),this._strokeEnd(this._pointerEventToSignatureEvent(t),!1))}_handleTouchCancel(t){t.cancelable&&t.preventDefault(),this._strokeEnd(this._touchEventToSignatureEvent(t),!1)}_getPointerId(t){return t.persistentDeviceId||t.pointerId}_allowPointerId(t,e=!1){return typeof this._strokePointerId>"u"?e:this._getPointerId(t)===this._strokePointerId}_handlePointerDown(t){this._drawingStroke||!this._isLeftButtonPressed(t)||!this._allowPointerId(t,!0)||(this._strokePointerId=this._getPointerId(t),t.preventDefault(),this._strokeBegin(this._pointerEventToSignatureEvent(t)))}_handlePointerMove(t){if(this._allowPointerId(t)){if(!this._isLeftButtonPressed(t,!0)||!this._drawingStroke){this._strokeEnd(this._pointerEventToSignatureEvent(t),!1);return}t.preventDefault(),this._strokeMoveUpdate(this._pointerEventToSignatureEvent(t))}}_handlePointerUp(t){this._isLeftButtonPressed(t)||!this._allowPointerId(t)||(t.preventDefault(),this._strokeEnd(this._pointerEventToSignatureEvent(t)))}_getPointGroupOptions(t){return{penColor:t&&"penColor"in t?t.penColor:this.penColor,dotSize:t&&"dotSize"in t?t.dotSize:this.dotSize,minWidth:t&&"minWidth"in t?t.minWidth:this.minWidth,maxWidth:t&&"maxWidth"in t?t.maxWidth:this.maxWidth,velocityFilterWeight:t&&"velocityFilterWeight"in t?t.velocityFilterWeight:this.velocityFilterWeight,compositeOperation:t&&"compositeOperation"in t?t.compositeOperation:this.compositeOperation}}_strokeBegin(t){if(!this.dispatchEvent(new CustomEvent("beginStroke",{detail:t,cancelable:!0})))return;let{addEventListener:i}=this._getListenerFunctions();switch(t.event.type){case"mousedown":i("mousemove",this._handleMouseMove,{passive:!1}),i("mouseup",this._handleMouseUp,{passive:!1});break;case"touchstart":i("touchmove",this._handleTouchMove,{passive:!1}),i("touchend",this._handleTouchEnd,{passive:!1}),i("touchcancel",this._handleTouchCancel,{passive:!1});break;case"pointerdown":i("pointermove",this._handlePointerMove,{passive:!1}),i("pointerup",this._handlePointerUp,{passive:!1}),i("pointercancel",this._handlePointerCancel,{passive:!1});break;default:}this._drawingStroke=!0;let o=this._getPointGroupOptions(),r={...o,points:[]};this._data.push(r),this._reset(o),this._strokeUpdate(t)}_strokeUpdate(t){if(!this._drawingStroke)return;if(this._data.length===0){this._strokeBegin(t);return}this.dispatchEvent(new CustomEvent("beforeUpdateStroke",{detail:t}));let e=this._createPoint(t.x,t.y,t.pressure),i=this._data[this._data.length-1],o=i.points,r=o.length>0&&o[o.length-1],c=r?e.distanceTo(r)<=this.minDistance:!1,a=this._getPointGroupOptions(i);if(!r||!(r&&c)){let h=this._addPoint(e,a);r?h&&this._drawCurve(h,a):this._drawDot(e,a),o.push({time:e.time,x:e.x,y:e.y,pressure:e.pressure})}this.dispatchEvent(new CustomEvent("afterUpdateStroke",{detail:t}))}_strokeEnd(t,e=!0){this._removeMoveUpEventListeners(),this._drawingStroke&&(e&&this._strokeUpdate(t),this._drawingStroke=!1,this._strokePointerId=void 0,this.dispatchEvent(new CustomEvent("endStroke",{detail:t})))}_handlePointerEvents(){this._drawingStroke=!1,this.canvas.addEventListener("pointerdown",this._handlePointerDown,{passive:!1})}_handleMouseEvents(){this._drawingStroke=!1,this.canvas.addEventListener("mousedown",this._handleMouseDown,{passive:!1})}_handleTouchEvents(){this.canvas.addEventListener("touchstart",this._handleTouchStart,{passive:!1})}_reset(t){this._lastPoints=[],this._lastVelocity=0,this._lastWidth=(t.minWidth+t.maxWidth)/2,this._ctx.fillStyle=t.penColor,this._ctx.globalCompositeOperation=t.compositeOperation}_createPoint(t,e,i){let o=this.canvas.getBoundingClientRect();return new b(t-o.left,e-o.top,i,new Date().getTime())}_addPoint(t,e){let{_lastPoints:i}=this;if(i.push(t),i.length>2){i.length===3&&i.unshift(i[0]);let o=this._calculateCurveWidths(i[1],i[2],e),r=x.fromPoints(i,o);return i.shift(),r}return null}_calculateCurveWidths(t,e,i){let o=i.velocityFilterWeight*e.velocityFrom(t)+(1-i.velocityFilterWeight)*this._lastVelocity,r=this._strokeWidth(o,i),c={end:r,start:this._lastWidth};return this._lastVelocity=o,this._lastWidth=r,c}_strokeWidth(t,e){return Math.max(e.maxWidth/(t+1),e.minWidth)}_drawCurveSegment(t,e,i){let o=this._ctx;o.moveTo(t,e),o.arc(t,e,i,0,2*Math.PI,!1),this._isEmpty=!1}_drawCurve(t,e){let i=this._ctx,o=t.endWidth-t.startWidth,r=Math.ceil(t.length())*2;i.beginPath(),i.fillStyle=e.penColor;for(let c=0;c<r;c+=1){let a=c/r,h=a*a,l=h*a,s=1-a,v=s*s,p=v*s,m=p*t.startPoint.x;m+=3*v*a*t.control1.x,m+=3*s*h*t.control2.x,m+=l*t.endPoint.x;let _=p*t.startPoint.y;_+=3*v*a*t.control1.y,_+=3*s*h*t.control2.y,_+=l*t.endPoint.y;let u=Math.min(t.startWidth+l*o,e.maxWidth);this._drawCurveSegment(m,_,u)}i.closePath(),i.fill()}_drawDot(t,e){let i=this._ctx,o=e.dotSize>0?e.dotSize:(e.minWidth+e.maxWidth)/2;i.beginPath(),this._drawCurveSegment(t.x,t.y,o),i.closePath(),i.fillStyle=e.penColor,i.fill()}_fromData(t,e,i){for(let o of t){let{points:r}=o,c=this._getPointGroupOptions(o);if(r.length>1)for(let a=0;a<r.length;a+=1){let h=r[a],l=new b(h.x,h.y,h.pressure,h.time);a===0&&this._reset(c);let s=this._addPoint(l,c);s&&e(s,c)}else this._reset(c),i(r[0],c)}}toSVG({includeBackgroundColor:t=!1,includeDataUrl:e=!1}={}){let i=this._data,o=Math.max(window.devicePixelRatio||1,1),r=0,c=0,a=this.canvas.width/o,h=this.canvas.height/o,l=document.createElementNS("http://www.w3.org/2000/svg","svg");if(l.setAttribute("xmlns","http://www.w3.org/2000/svg"),l.setAttribute("xmlns:xlink","http://www.w3.org/1999/xlink"),l.setAttribute("viewBox",`${r} ${c} ${a} ${h}`),l.setAttribute("width",a.toString()),l.setAttribute("height",h.toString()),t&&this.backgroundColor){let s=document.createElement("rect");s.setAttribute("width","100%"),s.setAttribute("height","100%"),s.setAttribute("fill",this.backgroundColor),l.appendChild(s)}if(e&&this._dataUrl){let s=this._dataUrlOptions?.ratio||window.devicePixelRatio||1,v=this._dataUrlOptions?.width||this.canvas.width/s,p=this._dataUrlOptions?.height||this.canvas.height/s,m=this._dataUrlOptions?.xOffset||0,_=this._dataUrlOptions?.yOffset||0,u=document.createElement("image");u.setAttribute("x",m.toString()),u.setAttribute("y",_.toString()),u.setAttribute("width",v.toString()),u.setAttribute("height",p.toString()),u.setAttribute("preserveAspectRatio","none"),u.setAttribute("href",this._dataUrl),l.appendChild(u)}return this._fromData(i,(s,{penColor:v})=>{let p=document.createElement("path");if(!isNaN(s.control1.x)&&!isNaN(s.control1.y)&&!isNaN(s.control2.x)&&!isNaN(s.control2.y)){let m=`M ${s.startPoint.x.toFixed(3)},${s.startPoint.y.toFixed(3)} C ${s.control1.x.toFixed(3)},${s.control1.y.toFixed(3)} ${s.control2.x.toFixed(3)},${s.control2.y.toFixed(3)} ${s.endPoint.x.toFixed(3)},${s.endPoint.y.toFixed(3)}`;p.setAttribute("d",m),p.setAttribute("stroke-width",(s.endWidth*2.25).toFixed(3)),p.setAttribute("stroke",v),p.setAttribute("fill","none"),p.setAttribute("stroke-linecap","round"),l.appendChild(p)}},(s,{penColor:v,dotSize:p,minWidth:m,maxWidth:_})=>{let u=document.createElement("circle"),g=p>0?p:(m+_)/2;u.setAttribute("r",g.toString()),u.setAttribute("cx",s.x.toString()),u.setAttribute("cy",s.y.toString()),u.setAttribute("fill",v),l.appendChild(u)}),l.outerHTML}}});module.exports=(M(),B(T)).default;
+
+if(__exports != exports)module.exports = exports;return module.exports}));
+//# sourceMappingURL=signature_pad.umd.min.js.map
+
+</script>
+<script>
+(function () {
+  "use strict";
+  const VERSION = "1.0";
+  const STORE_KEY = "signature-export-test.v1";
+  const KINDS = ["jpeg", "png", "empty", "other", "badBytes", "undecodable"];
+  const LABELS = { jpeg: "JPEG (expected)", png: "PNG instead of JPEG", empty: "Empty export", other: "Other type", badBytes: "JPEG header, wrong bytes", undecodable: "Won't decode" };
+  const $ = (id) => document.getElementById(id);
+  const loadedAt = Date.now();
+
+  function emptyCounts() { const c = { total: 0 }; KINDS.forEach((k) => (c[k] = 0)); return c; }
+  const visit = emptyCounts();
+  const visitEvents = [];
+
+  // Saved totals are a convenience; the page works the same without storage.
+  function loadSaved() {
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      if (raw) {
+        const s = JSON.parse(raw);
+        if (s && s.counts && Array.isArray(s.events)) return s;
+      }
+    } catch (e) {}
+    return { firstOpened: new Date().toISOString(), visits: 0, counts: emptyCounts(), events: [] };
+  }
+  const saved = loadSaved();
+  saved.visits += 1;
+  function persist() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(saved)); } catch (e) {}
+  }
+
+  // Page lifecycle, to tell whether unexpected exports follow backgrounding or locking.
+  const life = { hiddenCount: 0, longestHiddenS: 0, bfcacheRestores: 0, hiddenAt: null };
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      life.hiddenCount++;
+      life.hiddenAt = Date.now();
+    } else if (life.hiddenAt) {
+      life.longestHiddenS = Math.max(life.longestHiddenS, Math.round((Date.now() - life.hiddenAt) / 1000));
+      life.hiddenAt = null;
+    }
+  });
+  window.addEventListener("pageshow", (e) => { if (e.persisted) life.bfcacheRestores++; });
+
+  // Safari runs some pages in a hardened process without JIT; a tight loop is ~5x slower there.
+  function jitProbe() {
+    const n = 5e6;
+    const t0 = performance.now();
+    let x = 0;
+    for (let i = 0; i < n; i++) x = (x + i * 7) % 1000003;
+    const nsPerIter = ((performance.now() - t0) * 1e6) / n;
+    return { nsPerIter: Math.round(nsPerIter * 10) / 10, jit: nsPerIter < 15, sink: x };
+  }
+
+  const device = {
+    userAgent: navigator.userAgent,
+    platform: navigator.platform,
+    pixelRatio: window.devicePixelRatio,
+    screen: screen.width + " x " + screen.height,
+    viewport: innerWidth + " x " + innerHeight,
+    touchPoints: navigator.maxTouchPoints,
+    jsEngine: "",
+  };
+
+  function classify(dataUrl) {
+    if (dataUrl === "data:,") return { kind: "empty", header: "data:," };
+    const comma = dataUrl.indexOf(",");
+    const header = comma >= 0 ? dataUrl.slice(0, comma) : dataUrl.slice(0, 40);
+    if (header === "data:image/png;base64") return { kind: "png", header };
+    if (header !== "data:image/jpeg;base64") return { kind: "other", header };
+    let head = "";
+    try { head = atob(dataUrl.slice(comma + 1, comma + 9)); } catch (e) {}
+    const ok = head.charCodeAt(0) === 0xff && head.charCodeAt(1) === 0xd8 && head.charCodeAt(2) === 0xff;
+    return { kind: ok ? "jpeg" : "badBytes", header };
+  }
+
+  function bump(kind) {
+    visit[kind]++;
+    saved.counts[kind] = (saved.counts[kind] || 0) + 1;
+  }
+
+  function addEvent(kind, header, source, cv, dataUrl) {
+    const ev = {
+      at: new Date().toISOString(),
+      kind,
+      source,
+      header,
+      length: dataUrl.length,
+      canvas: cv.width + "x" + cv.height,
+      pixelRatio: window.devicePixelRatio,
+      secondsSinceLoad: Math.round((Date.now() - loadedAt) / 1000),
+      exportsBeforeThisVisit: visit.total - 1,
+      hiddenCount: life.hiddenCount,
+      longestHiddenS: life.longestHiddenS,
+      bfcacheRestores: life.bfcacheRestores,
+      visibility: document.visibilityState,
+    };
+    visitEvents.push(ev);
+    saved.events.push(ev);
+    if (saved.events.length > 50) saved.events.splice(0, saved.events.length - 50);
+  }
+
+  let decodeCounter = 0;
+  function record(dataUrl, source, cv) {
+    visit.total++;
+    saved.counts.total++;
+    const { kind, header } = classify(dataUrl);
+    bump(kind);
+    if (kind !== "jpeg") addEvent(kind, header, source, cv, dataUrl);
+    // Decoding every export is slow; check a sample, plus anything already unexpected.
+    if (kind !== "jpeg" || decodeCounter++ % 25 === 0) {
+      const img = new Image();
+      img.src = dataUrl;
+      img.decode().catch(() => {
+        bump("undecodable");
+        addEvent("undecodable", header, source, cv, dataUrl);
+        persist();
+        render();
+      });
+    }
+    persist();
+    render();
+  }
+
+  // Same sizing and export as the form's signature field.
+  function size(cv) {
+    const ratio = Math.max(window.devicePixelRatio || 1, 1);
+    const rect = cv.getBoundingClientRect();
+    cv.width = rect.width * ratio;
+    cv.height = rect.height * ratio;
+    cv.getContext("2d")?.scale(ratio, ratio);
+  }
+  function mount() {
+    const cv = document.createElement("canvas");
+    $("pad").replaceChildren(cv);
+    size(cv);
+    const pad = new SignaturePad(cv, { backgroundColor: "rgb(255, 255, 255)" });
+    pad.addEventListener("endStroke", () => {
+      if (!pad.isEmpty()) record(pad.toDataURL("image/jpeg"), "your signature", cv);
+    });
+    const ro = new ResizeObserver(() => {
+      const data = pad.toData();
+      size(cv);
+      pad.clear();
+      if (data.length > 0) pad.fromData(data);
+    });
+    ro.observe(cv);
+    return { cv, pad, destroy() { ro.disconnect(); pad.off(); } };
+  }
+  let field = mount();
+
+  function randomStroke(cv) {
+    const rect = cv.getBoundingClientRect();
+    const w = rect.width, h = rect.height;
+    const n = 20 + Math.floor(Math.random() * 60);
+    let x = Math.random() * w * 0.3, y = h * (0.3 + Math.random() * 0.4), t = Date.now();
+    const points = [];
+    for (let k = 0; k < n; k++) {
+      x = Math.min(w - 2, x + Math.random() * (w / n) * 2);
+      y = Math.max(2, Math.min(h - 2, y + (Math.random() - 0.5) * 20));
+      t += 8 + Math.random() * 10;
+      points.push({ x, y, time: t, pressure: 0.5 });
+    }
+    return { penColor: "black", dotSize: 0, minWidth: 0.5, maxWidth: 2.5, velocityFilterWeight: 0.7, compositeOperation: "source-over", points };
+  }
+
+  function startEncoderWorkers(count) {
+    const src = "self.onmessage=async()=>{for(;;){try{const c=new OffscreenCanvas(1600,1200);const x=c.getContext('2d');for(let i=0;i<120;i++){x.fillStyle='#'+Math.floor(Math.random()*16777215).toString(16).padStart(6,'0');x.fillRect(Math.random()*1600,Math.random()*1200,90,90);}await c.convertToBlob({type:'image/jpeg',quality:0.9});}catch(e){}}};";
+    const workers = [];
+    try {
+      if (typeof OffscreenCanvas === "undefined") return workers;
+      const url = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
+      for (let i = 0; i < count; i++) { const w = new Worker(url); w.postMessage(0); workers.push(w); }
+    } catch (e) {}
+    return workers;
+  }
+
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  let running = false;
+  async function runAuto() {
+    if (running) return;
+    running = true;
+    $("auto").disabled = true;
+    const phases = [
+      { label: "Exporting from the same pad", n: 300, remount: false, workers: 0 },
+      { label: "Exporting from a fresh pad each time", n: 200, remount: true, workers: 0 },
+      { label: "Exporting while the device is busy encoding other images", n: 200, remount: false, workers: 2 },
+    ];
+    try {
+      for (let p = 0; p < phases.length; p++) {
+        const ph = phases[p];
+        const workers = startEncoderWorkers(ph.workers);
+        for (let i = 0; i < ph.n; i++) {
+          if (ph.remount) { field.destroy(); field = mount(); }
+          const groups = [];
+          const strokes = 1 + Math.floor(Math.random() * 4);
+          for (let s = 0; s < strokes; s++) groups.push(randomStroke(field.cv));
+          field.pad.fromData(groups);
+          record(field.pad.toDataURL("image/jpeg"), "automatic", field.cv);
+          if (i % 10 === 0) $("progress").textContent = `Step ${p + 1} of ${phases.length}: ${ph.label} (${i + 1}/${ph.n})`;
+          await tick();
+        }
+        workers.forEach((w) => w.terminate());
+      }
+      field.pad.clear();
+      $("progress").textContent = "Automatic test finished. Now sign in the box a few times.";
+    } finally {
+      running = false;
+      $("auto").disabled = false;
+    }
+  }
+
+  function unexpected(c) { return c.png + c.empty + c.other + c.badBytes + c.undecodable; }
+
+  function resultsText() {
+    const lines = [];
+    lines.push(`Signature export test v${VERSION}, ${new Date().toISOString()}`);
+    lines.push(`Device: ${device.userAgent}`);
+    lines.push(`Platform ${device.platform}, pixel ratio ${device.pixelRatio}, screen ${device.screen}, viewport ${device.viewport}, touch points ${device.touchPoints}, JS engine ${device.jsEngine}`);
+    const fmt = (c) => KINDS.map((k) => `${k} ${c[k] || 0}`).join(", ");
+    lines.push(`This visit: ${visit.total} exports (${fmt(visit)})`);
+    lines.push(`All visits since ${saved.firstOpened} (${saved.visits} visits): ${saved.counts.total} exports (${fmt(saved.counts)})`);
+    lines.push(`Page lifecycle this visit: hidden ${life.hiddenCount} times, longest ${life.longestHiddenS}s, back-forward restores ${life.bfcacheRestores}`);
+    if (saved.events.length) {
+      lines.push("Unexpected exports:");
+      saved.events.forEach((e) => lines.push(JSON.stringify(e)));
+    } else {
+      lines.push("Unexpected exports: none");
+    }
+    return lines.join("\n");
+  }
+
+  function render() {
+    const bad = unexpected(saved.counts);
+    const v = $("verdict");
+    if (saved.counts.total === 0) {
+      v.className = "verdict ok";
+      v.innerHTML = "Nothing tested yet.";
+    } else if (bad === 0) {
+      v.className = "verdict ok";
+      v.innerHTML = `All ${saved.counts.total} exports were JPEG, as expected.<div class="sub">No sign of the problem on this device so far.</div>`;
+    } else {
+      v.className = "verdict bad";
+      v.innerHTML = `Found ${bad} unexpected export${bad === 1 ? "" : "s"} out of ${saved.counts.total}.<div class="sub">This is what we're looking for. Please tap Share results and send them.</div>`;
+    }
+    $("counts").innerHTML = ["total"].concat(KINDS).map((k) => `<tr><td>${k === "total" ? "All exports" : LABELS[k]}</td><td>${visit[k] || 0}</td><td>${saved.counts[k] || 0}</td></tr>`).join("");
+    $("since").textContent = `Totals since ${new Date(saved.firstOpened).toLocaleString()} (${saved.visits} visit${saved.visits === 1 ? "" : "s"}).`;
+    $("events").textContent = saved.events.length ? saved.events.slice(-10).map((e) => JSON.stringify(e)).join("\n") : "None so far.";
+    $("device").innerHTML = Object.entries(device).map(([k, val]) => `<dt>${k}</dt><dd></dd>`).join("");
+    const dds = $("device").querySelectorAll("dd");
+    Object.values(device).forEach((val, i) => (dds[i].textContent = String(val)));
+    $("resultsText").value = resultsText();
+  }
+
+  async function share() {
+    const text = resultsText();
+    try {
+      if (navigator.share) { await navigator.share({ title: "Signature export test results", text }); return; }
+    } catch (e) {
+      if (e && e.name === "AbortError") return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      $("progress").textContent = "Results copied. Paste them in a message.";
+    } catch (e) {
+      document.querySelector("details").open = true;
+      $("resultsText").select();
+      $("progress").textContent = "Copy the results text below.";
+    }
+  }
+
+  $("clear").onclick = () => field.pad.clear();
+  $("auto").onclick = runAuto;
+  $("share").onclick = share;
+  $("reset").onclick = () => {
+    if (!confirm("Reset the saved totals on this device?")) return;
+    try { localStorage.removeItem(STORE_KEY); } catch (e) {}
+    location.reload();
+  };
+  $("version").textContent = VERSION;
+
+  // The engine check and a first export right after load, while this page's process is fresh.
+  const probe = jitProbe();
+  device.jsEngine = probe.jit ? `JIT on (${probe.nsPerIter} ns/iteration)` : `JIT off, likely a hardened process (${probe.nsPerIter} ns/iteration)`;
+  const first = document.createElement("canvas");
+  first.width = 600;
+  first.height = 100;
+  const ctx = first.getContext("2d");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, 600, 100);
+  ctx.strokeStyle = "#000";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(20, 70);
+  ctx.bezierCurveTo(150, 10, 300, 90, 580, 30);
+  ctx.stroke();
+  record(first.toDataURL("image/jpeg"), "page load", first);
+})();
+</script>
+</body>
+</html>
